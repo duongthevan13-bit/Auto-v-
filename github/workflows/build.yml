@@ -10,23 +10,98 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Chuẩn bị dự án
+      - name: Sửa cấu trúc dự án (trên máy chủ build)
         run: |
-          echo "--- Gốc repo ---"; ls -la
-          if [ -f AutoDraw_fixed.zip ]; then
-            echo "Dùng AutoDraw_fixed.zip"
-            rm -rf /tmp/z && mkdir /tmp/z && unzip -q AutoDraw_fixed.zip -d /tmp/z
-            P=$(find /tmp/z -name settings.gradle.kts -not -path '*/app/*' | head -1 | xargs dirname)
-          else
-            echo "Dùng chính repo"
-            P=$GITHUB_WORKSPACE
+          set -e
+          [ -f "app/build.gradle.kts." ] && rm -f "app/build.gradle.kts."
+          if [ -d app/scr/mani ]; then
+            mkdir -p app/src/main
+            cp -r app/scr/mani/. app/src/main/
+            rm -rf app/scr
           fi
-          echo "PROJECT_DIR=$P" >> $GITHUB_ENV
-          echo "--- Dự án tại $P ---"
-          find "$P" -type f -not -path '*/.git/*' | sort
-          for f in settings.gradle.kts build.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml; do
-            [ -f "$P/$f" ] || { echo "::error::Thiếu $f"; exit 1; }
-          done
+          mkdir -p app/src/main/res/values app/src/main/res/xml
+          cat > settings.gradle.kts <<'XML'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "AutoDraw"
+          include(":app")
+          XML
+          cat > build.gradle.kts <<'XML'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          XML
+          cat > gradle.properties <<'XML'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          XML
+          cat > app/build.gradle.kts <<'XML'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.autodraw.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.autodraw.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 2
+                  versionName = "0.1.1"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          XML
+          cat > app/src/main/res/values/strings.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">AutoDraw</string>
+              <string name="service_description">Cho phép AutoDraw hiển thị bảng điều khiển nổi và phát các cử chỉ chạm/vuốt để tự động vẽ trên ứng dụng vẽ.</string>
+          </resources>
+          XML
+          cat > app/src/main/res/xml/accessibility_service_config.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:description="@string/service_description"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canPerformGestures="true"
+              android:notificationTimeout="100"
+              android:settingsActivity="com.autodraw.app.MainActivity" />
+          XML
+          echo "--- Cấu trúc ---"
+          find . -type f -not -path './.git/*' | sort
 
       - uses: actions/setup-java@v4
         with:
@@ -38,10 +113,10 @@ jobs:
           gradle-version: 8.9
 
       - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
           name: AutoDraw-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
