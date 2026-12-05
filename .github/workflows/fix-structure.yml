@@ -1,0 +1,49 @@
+name: Fix structure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sửa cấu trúc dự án
+        run: |
+          set -e
+          if [ -f AutoDraw_fixed.zip ]; then
+            echo "Tìm thấy AutoDraw_fixed.zip -> giải nén và thay thế"
+            rm -rf /tmp/z && mkdir /tmp/z && unzip -q AutoDraw_fixed.zip -d /tmp/z
+            SRC=$(find /tmp/z -name settings.gradle.kts -not -path '*/app/*' | head -1 | xargs dirname)
+            rm -rf app
+            cp -r "$SRC/app" app
+            for f in settings.gradle.kts build.gradle.kts gradle.properties .gitignore README.md; do
+              [ -f "$SRC/$f" ] && cp "$SRC/$f" "$f"
+            done
+            rm -f AutoDraw_fixed.zip
+          else
+            echo "Không có zip -> chỉ đổi tên file/thư mục sai"
+            if [ -f "app/build.gradle.kts." ]; then
+              git mv "app/build.gradle.kts." app/build.gradle.kts
+            fi
+            if [ -d app/scr/mani ]; then
+              mkdir -p app/src/main
+              cp -r app/scr/mani/. app/src/main/
+              git rm -rq app/scr
+              rm -rf app/scr
+            fi
+          fi
+          echo "--- Cấu trúc sau khi sửa ---"
+          find app -type f | sort
+
+      - name: Commit và push
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Fix cấu trúc dự án" || echo "Không có gì để commit"
+          git push
