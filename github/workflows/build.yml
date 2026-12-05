@@ -1,0 +1,47 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Chuẩn bị dự án
+        run: |
+          echo "--- Gốc repo ---"; ls -la
+          if [ -f AutoDraw_fixed.zip ]; then
+            echo "Dùng AutoDraw_fixed.zip"
+            rm -rf /tmp/z && mkdir /tmp/z && unzip -q AutoDraw_fixed.zip -d /tmp/z
+            P=$(find /tmp/z -name settings.gradle.kts -not -path '*/app/*' | head -1 | xargs dirname)
+          else
+            echo "Dùng chính repo"
+            P=$GITHUB_WORKSPACE
+          fi
+          echo "PROJECT_DIR=$P" >> $GITHUB_ENV
+          echo "--- Dự án tại $P ---"
+          find "$P" -type f -not -path '*/.git/*' | sort
+          for f in settings.gradle.kts build.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml; do
+            [ -f "$P/$f" ] || { echo "::error::Thiếu $f"; exit 1; }
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoDraw-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
